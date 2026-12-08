@@ -2,6 +2,12 @@
 
 Functional notes for the GitHub Actions Editor desktop app.
 
+== 2026-12-07
+
+=== Standardized Updates & Diagnostics settings
+
+* Integrated `app-essentials` into `Screen::Settings` with three standardized sections (`Version & Updates`, `Debug Information`, `Application Logs`), SHA-256 verified update checks/installs, rotating logs, redacted debug copy/dump export, and `latest.json` (`devcentr.update-feed/v1`) emission in `.github/workflows/release.yml`.
+
 == 2026-12-06
 
 === Windows installer and release CI

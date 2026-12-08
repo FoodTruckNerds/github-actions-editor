@@ -11,6 +11,7 @@ mod cache;
 mod github;
 mod models;
 mod ui;
+mod updates;
 
 use app::App;
 use iced::Size;
@@ -46,6 +47,7 @@ fn main() -> iced::Result {
         version = env!("CARGO_PKG_VERSION"),
         "Starting GitHub Actions Editor"
     );
+    let _ = updates::essentials();
 
     iced::application("GitHub Actions Editor", App::update, App::view)
         .subscription(App::subscription)

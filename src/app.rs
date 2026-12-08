@@ -109,9 +109,19 @@ pub enum Message {
     ActionVersionSelected(String, String),
     MarketplaceLoaded(Result<Vec<MarketplaceAction>, String>),
 
-    // Settings
+    // Settings & Updates
     ClearCache,
     CacheCleared(Result<(), String>),
+    CheckForUpdates,
+    UpdatesDone,
+    InstallUpdate,
+    ToggleAutoCheckUpdates(bool),
+    ToggleVerboseLogging(bool),
+    CopyDebugInfo,
+    ExportDebugDump,
+    OpenLogFile,
+    OpenLogsFolder,
+    OpenReleaseNotes,
 
     // Misc
     None,
@@ -126,6 +136,7 @@ impl App {
         let cache = CacheStore::default();
 
         let is_authenticated = github_client.is_authenticated();
+        let _ = crate::updates::essentials();
 
         let app = Self {
             screen: if is_authenticated {
@@ -165,6 +176,95 @@ impl App {
         match message {
             Message::NavigateTo(screen) => {
                 self.screen = screen;
+                Task::none()
+            }
+
+            Message::CheckForUpdates => {
+                crate::updates::sync_auth_status(self.username.as_deref());
+                Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(|| {
+                            crate::updates::essentials().check_for_updates();
+                        })
+                        .await
+                        .ok();
+                    },
+                    |_| Message::UpdatesDone,
+                )
+            }
+
+            Message::UpdatesDone => Task::none(),
+
+            Message::InstallUpdate => {
+                Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(|| {
+                            crate::updates::essentials().install_update();
+                        })
+                        .await
+                        .ok();
+                    },
+                    |_| Message::UpdatesDone,
+                )
+            }
+
+            Message::ToggleAutoCheckUpdates(enabled) => {
+                crate::updates::essentials().set_auto_check(enabled);
+                Task::none()
+            }
+
+            Message::ToggleVerboseLogging(enabled) => {
+                crate::updates::essentials().set_verbose_logging(enabled);
+                Task::none()
+            }
+
+            Message::CopyDebugInfo => {
+                let (ok, _) = crate::updates::essentials().copy_debug_info();
+                self.error_message = Some(if ok {
+                    "Copied redacted debug information to clipboard.".to_string()
+                } else {
+                    "Clipboard copy failed.".to_string()
+                });
+                Task::none()
+            }
+
+            Message::ExportDebugDump => {
+                match crate::updates::essentials().export_debug_dump_file(None) {
+                    Ok(path) => self.error_message = Some(format!("Exported debug dump: {path}")),
+                    Err(e) => self.error_message = Some(format!("Export failed: {e}")),
+                }
+                Task::none()
+            }
+
+            Message::OpenLogFile => {
+                crate::updates::essentials().open_log_file();
+                Task::none()
+            }
+
+            Message::OpenLogsFolder => {
+                crate::updates::essentials().open_logs_folder();
+                Task::none()
+            }
+
+            Message::OpenReleaseNotes => {
+                if let Some(url) = crate::updates::essentials().get_snapshot().release_notes_url {
+                    #[cfg(target_os = "windows")]
+                    {
+                        use std::os::windows::process::CommandExt;
+                        let _ = std::process::Command::new("cmd")
+                            .args(["/C", "start", "", &url])
+                            .creation_flags(0x08000000)
+                            .spawn();
+                    }
+                    #[cfg(target_os = "macos")]
+                    {
+                        let _ = std::process::Command::new("open").arg(&url).spawn();
+                    }
+                    #[cfg(target_os = "linux")]
+                    {
+                        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                    }
+                }
                 Task::none()
             }
 
@@ -480,14 +580,21 @@ impl App {
             }
 
             Screen::Settings => {
-                column![
-                    text("GitHub Actions Editor").size(20),
-                    text(format!("Version {}", env!("CARGO_PKG_VERSION"))).size(14),
-                    text("Desktop GUI for GitHub Actions workflows").size(12),
-                ]
-                .spacing(8)
-                .padding(20)
-                .into()
+                crate::updates::sync_auth_status(self.username.as_deref());
+                let snap = Box::leak(Box::new(crate::updates::essentials().get_snapshot()));
+                crate::updates::settings_view(
+                    snap,
+                    self.error_message.as_deref(),
+                    Message::CheckForUpdates,
+                    Message::InstallUpdate,
+                    Message::OpenReleaseNotes,
+                    Message::ToggleAutoCheckUpdates,
+                    Message::CopyDebugInfo,
+                    Message::ExportDebugDump,
+                    Message::OpenLogFile,
+                    Message::OpenLogsFolder,
+                    Message::ToggleVerboseLogging,
+                )
             }
         }
     }
