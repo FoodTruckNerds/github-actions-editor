@@ -136,9 +136,8 @@ jobs:
 
   publish:
     needs: desktop
-    if: !cancelled()
+    if: ${{ !cancelled() && github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
-    if: github.ref_type == 'tag'
     steps:
       - uses: actions/checkout@v7
         with:
